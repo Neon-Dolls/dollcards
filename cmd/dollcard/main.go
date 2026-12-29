@@ -15,6 +15,7 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -36,6 +37,21 @@ func main() {
 		runCreate(rest)
 	case "validate":
 		runValidate(rest)
+	case "inspect":
+		if len(rest) != 1 {
+			usage()
+			os.Exit(2)
+		}
+		info, err := dollcard.Inspect(rest[0])
+		if err == nil {
+			encoder := json.NewEncoder(os.Stdout)
+			encoder.SetIndent("", "  ")
+			err = encoder.Encode(info)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	case "compress":
 		runCompress(rest)
 	case "extract":
@@ -51,8 +67,9 @@ func main() {
 
 func usage() {
 	fmt.Printf(`usage:
-  dollcard create    [-name NAME] [-id DOLLID] <dir>      create a new card dir
+  dollcard create    [-version 1|2] [-name NAME] [-id DOLLID] <dir>
   dollcard validate   <path>                              validate a dir or archive
+  dollcard inspect    <path>                              report archive kind and coverage
   dollcard compress   <dir> <out.dollcard>                validate + pack
   dollcard extract    <file.dollcard> <dir>               validate + safe unpack
 `)
@@ -63,6 +80,7 @@ func runCreate(args []string) {
 	fs := flag.NewFlagSet("dollcard create", flag.ContinueOnError)
 	name := fs.String("name", "", "canonical name (defaults to the dir basename)")
 	id := fs.String("id", "", "doll_id (defaults to a fresh random id)")
+	version := fs.Int("version", 1, "archive version")
 	if err := fs.Parse(args); err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		os.Exit(2)
@@ -85,7 +103,16 @@ func runCreate(args []string) {
 			os.Exit(1)
 		}
 	}
-	if err := dollcard.Create(dir, idv, nm); err != nil {
+	create := dollcard.Create
+	switch *version {
+	case 1:
+	case 2:
+		create = dollcard.CreateV2
+	default:
+		fmt.Fprintln(os.Stderr, "error: version must be 1 or 2")
+		os.Exit(2)
+	}
+	if err := create(dir, idv, nm); err != nil {
 		fmt.Fprintf(os.Stderr, "error: create %q: %v\n", dir, err)
 		os.Exit(1)
 	}

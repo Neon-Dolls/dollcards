@@ -16,6 +16,7 @@ package dollcard
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -67,6 +68,10 @@ func IndexDir(dir string) (map[string][]byte, error) {
 // collectDir recursively reads dir and returns a map of canonical relative
 // path → file bytes under the current relative prefix.
 func collectDir(dir, rel string) (map[string][]byte, error) {
+	return collectBoundedDir(dir, rel, newReadBudget())
+}
+
+func collectBoundedDir(dir, rel string, budget *readBudget) (map[string][]byte, error) {
 	files := make(map[string][]byte)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -89,9 +94,12 @@ func collectDir(dir, rel string) (map[string][]byte, error) {
 		if serr != nil {
 			return files, fmt.Errorf("unsafe entry %q: %v", childRel, serr)
 		}
+		if safe != childRel {
+			return files, fmt.Errorf("noncanonical entry %q", childRel)
+		}
 		full := filepath.Join(dir, name)
 		if e.IsDir() {
-			sub, s2 := collectDir(full, safe)
+			sub, s2 := collectBoundedDir(full, safe, budget)
 			if s2 != nil {
 				return files, s2
 			}
@@ -100,11 +108,57 @@ func collectDir(dir, rel string) (map[string][]byte, error) {
 			}
 			continue
 		}
-		data, rerr := os.ReadFile(full)
+		if !e.Type().IsRegular() {
+			continue
+		}
+		file, rerr := os.Open(full)
+		if rerr != nil {
+			return files, rerr
+		}
+		data, rerr := budget.read(safe, file)
+		file.Close()
 		if rerr != nil {
 			return files, fmt.Errorf("read %q: %w", safe, rerr)
 		}
 		files[safe] = data
 	}
 	return files, nil
+}
+
+const (
+	maxCardFiles = 4097
+	maxCardBytes = 64 << 20
+)
+
+type readBudget struct {
+	files        int
+	payloadBytes int64
+}
+
+func newReadBudget() *readBudget { return &readBudget{payloadBytes: maxCardBytes} }
+
+func (b *readBudget) limit(name string) int64 {
+	if name == "card.json" {
+		return maxCardBytes
+	}
+	return b.payloadBytes
+}
+
+func (b *readBudget) read(name string, r io.Reader) ([]byte, error) {
+	b.files++
+	if b.files > maxCardFiles {
+		return nil, fmt.Errorf("dollcard: too many files")
+	}
+	limit := b.limit(name)
+	data, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("dollcard: %q exceeds byte limit", name)
+	}
+	if name != "card.json" {
+		b.payloadBytes -= int64(len(data))
+	}
+	return data, nil
 }

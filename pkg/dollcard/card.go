@@ -1,10 +1,7 @@
 // Package dollcard — core Doll Card model, validation, and (de)serialization.
 //
-// This package is the implementation authority for the Doll Card interchange
-// format within the dollcards repository. It mirrors the encoding/decoding
-// behavior of the reference implementation in Neon-Dolls/neondoll but is
-// deliberately Core-free: it models signed Doll Card files and directories,
-// not Doll Core runtime or Persistence internals.
+// The toolkit uses NeonDoll Core's v2 index contract for archive compatibility.
+// Production restoration and recovery are handled by Core.
 //
 // The specification authority for Doll Card is:
 //
@@ -17,9 +14,7 @@ import (
 	"strconv"
 )
 
-// currentCardVersion is the one Doll Card container/semantic version supported
-// by this implementation. NeonDoll version numbers are monotonically
-// increasing integers, so version 1 is integer 1 (not a semver).
+// currentCardVersion is the version of the legacy v1 header.
 const currentCardVersion = 1
 
 // cardHeader is the JSON shape of card.json, the Doll Card index/metadata.

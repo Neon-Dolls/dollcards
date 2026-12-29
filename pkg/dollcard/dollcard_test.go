@@ -79,7 +79,7 @@ func TestValidate_CardVersion(t *testing.T) {
 		ok   bool
 	}{
 		{"version 0", `{"version":0}`, false},
-		{"version 2 unsupported", `{"version":2}`, false},
+		{"version 2 incomplete", `{"version":2}`, false},
 		{"not json", `not-json`, false},
 		{"missing version", `{}`, false},
 		{"valid v1", `{"version":1}`, true},
@@ -91,7 +91,7 @@ func TestValidate_CardVersion(t *testing.T) {
 		if c.ok && len(ps) != 0 {
 			t.Errorf("%s: expected valid, got %v", c.name, ps)
 		}
-		if !c.ok && !hasProblem(ps, "card.json", "card version") && !hasProblem(ps, "card.json", "not valid JSON") {
+		if !c.ok && !hasProblem(ps, "card.json", "card version") && !hasProblem(ps, "card.json", "not valid JSON") && !hasProblem(ps, "card.json", "invalid contract index") {
 			t.Errorf("%s: expected card.json problem, got %v", c.name, ps)
 		}
 	}
