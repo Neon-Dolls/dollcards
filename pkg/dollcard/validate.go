@@ -18,6 +18,12 @@ import (
 // Validate produces the list of problems with the given Doll Card file map.
 // Every entry in files is a canonical relative path.
 func Validate(files map[string][]byte) []problem {
+	if isV2(files["card.json"]) {
+		if _, err := validateV2(files); err != nil {
+			return []problem{Problem("card.json", err.Error())}
+		}
+		return nil
+	}
 	var ps []problem
 
 	// 1. Required files.

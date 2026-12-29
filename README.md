@@ -1,83 +1,72 @@
-# DollCard
+# DollCard toolkit
 
-A DollCard is a portable, self-contained digital identity package for NeonDoll companions. It encapsulates a doll's essential data—including identity, memories, skills, and configuration—into a single, versioned archive that can be backed up, transferred, and loaded into compatible hosts.
+`dollcard` creates, inspects, validates, extracts and packs NeonDoll ZIP
+archives. Build it with `go build ./cmd/dollcard` or run it with
+`go run ./cmd/dollcard`.
 
-## What is a DollCard?
+## Templates, partial archives and private snapshots
 
-A DollCard is a version‑1 `.dollcard` file, which is a ZIP archive with a well‑defined internal layout:
+- **Template.** `create -version 2` creates an identity-only template with
+  explicit partial coverage. It is suitable for sharing when its name and
+  identifier are intended to be public.
+- **Partial archive.** Coverage names the sections represented by the archive.
+  An unrepresented section carries no assertion about the Doll's state.
+- **Private migration snapshot.** Full coverage can carry retained Memory,
+  Secrets, Peers and authority history. Handle both the ZIP and its extracted
+  directory as private backup material.
+- **Legacy v1.** Existing v1 cards remain readable and packable. `create`
+  defaults to v1 for compatibility.
 
-```
-card.json
-identity.json
-soul.md
-owner/owner.md
-<optional areas …>
-```
+## Commands
 
-Each entry is stored at its canonical relative path (no `./`, no `//`, no `..`, no drive letters, no symlinks). The archive is produced and consumed by the `dollcard` command‑line tool.
+Flags come before positional arguments.
 
-## Toolkit Commands
+```sh
+dollcard create -version 2 -name "Synthetic template" ./template
+dollcard validate ./template
+dollcard compress ./template ./template.dollcard
+dollcard inspect ./template.dollcard
+dollcard extract ./template.dollcard ./unpacked
 
-The `dollcard` CLI provides five primary verbs:
-
-### `dollcard create <dir> [flags]`
-
-Initialize a new DollCard in `<dir>`. The directory must not exist or must be empty. On success, a valid DollCard skeleton is written atomically.
-
-Flags:
-- `-name <string>`: Optional doll name (defaults to a generated UUID).
-- `-id <string>`: Optional doll ID (UUID‑v4); if omitted a cryptographically random ID is generated.
-
-### `dollcard validate <dir>|<file.dollcard>`
-
-Validate a DollCard directory or archive. Returns a list of problems (missing required files, invalid JSON, etc.). Exit code 0 if valid, 1 if invalid.
-
-### `dollcard compress <dir> <output.dollcard>`
-
-Create a `.dollcard` archive from a valid DollCard directory. The directory is validated first; compression fails if validation fails.
-
-### `dollcard extract <archive.dollcard> <dir>`
-
-Extract a `.dollcard` archive into `<dir>`. The destination must not exist or must be empty. After extraction, the result is validated.
-
-### `dollcard migrate <dir>|<file.dollcard>`
-
-Upgrade a DollCard from an older layout to the current version (if needed). Currently a no‑op for version‑1.
-
-## Typical Workflow
-
-```
-# 1. Create a new doll
-dollcard create -name "Aiko" ./mydoll
-
-# 2. Edit the doll's files (soul.md, memories/, skills/, …)
-#    … make changes …
-
-# 3. Validate your edits
-dollcard validate ./mydoll
-
-# 4. Pack for transport or backup
-dollcard compress ./mydoll ./mydoll.dollcard
-
-# 5. Later, restore and continue
-dollcard extract ./mydoll.dollcard ./restored
-dollcard validate ./restored   # should be clean
+# Preserve a private snapshot across unpacking and repacking.
+dollcard validate ./backup.dollcard
+dollcard extract ./backup.dollcard ./backup-files
+dollcard compress ./backup-files ./repacked.dollcard
 ```
 
-## Relationship to NeonDoll Core
+`create -id ID` sets the identifier explicitly. The default name is the
+directory basename and the default ID is random. V2 creation requires a new
+directory. Extraction accepts a new or empty directory. See
+[examples/minimal](examples/minimal) for v1 and
+[examples/template-v2](examples/template-v2) for v2.
 
-A DollCard is the **portable snapshot** of a NeonDoll companion’s persistent state. NeonDoll Core (the runtime) loads a DollCard into memory at startup and writes changes back to the DollCard on clean shutdown. The DollCard format is defined in the [NeonDoll Concepts repository](https://github.com/dividebyzero/NeonDoll-Concepts); this toolkit is the reference implementation.
+## Validation and interoperability
 
-## Examples
+The v2 toolkit uses the archive index contract and integrity checks from merged
+Core M10.4 at `1607fb25c2d8936041aca85ae189678629f2bbb7`. It validates required
+sections and supported versions, canonical ZIP paths, unique entries, size and
+SHA-256 for each indexed payload, and rejects unindexed files. The bounds are
+64 sections, 4,096 payload entries, 64 MiB total decompressed payload, and a
+separate 64 MiB index limit. Unknown optional sections and metadata are kept
+opaque. `inspect` reports index compatibility and coverage. Its output can
+include opaque index metadata and should be handled with the archive's privacy
+requirements.
 
-See the `examples/` directory for canonical DollCards:
-- `examples/minimal/` – a minimal valid DollCard produced by `dollcard create`
-- `examples/full/`   – a richer example with optional areas populated
+`compress` preserves the index and payload bytes. ZIP headers and compressed
+bytes can change while the archive contents authenticated by Core stay identical.
+Changing indexed content causes validation to fail until the index is updated
+by its producer. Changing authenticated contents invalidates the original
+recovery artifact. The toolkit has no automatic v1-to-v2 converter, checksum
+repair command, or recovery material generator.
 
-## Contributing
-
-See `CONTRIBUTING.md` for details on the development workflow, testing, and CI.
+Core owns section-specific restore validation, authorization, operational
+restoration and Primary Peer recovery. An archive that passes toolkit validation
+still needs Core's restore checks and the independently held recovery material.
+Use Core's `neondollcard` for the migration and keep the recovery artifact and
+proof separate from the archive. The interoperability tests export a synthetic
+snapshot through Core, repack it with this toolkit, and restore it through Core
+using the original artifact, up to the normal recovery gate.
 
 ## License
 
-MIT – see the `LICENSE` file.
+MIT. See [LICENSE](LICENSE).

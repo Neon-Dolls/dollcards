@@ -39,7 +39,8 @@ jobs:
 
     - name: Test with coverage
       run: |
-        go test -race -coverprofile=coverage.out -covermode=atomic ./...
+        go test -race ./...
+        go test -race -coverprofile=coverage.out -covermode=atomic ./pkg/dollcard
         # Validate every DollCard under examples/
         for dir in examples/*; do
           if [ -d "$dir" ]; then
@@ -48,7 +49,7 @@ jobs:
           fi
         done
         # Check package coverage for pkg/dollcard
-        pkg_coverage=$(go tool cover -func=coverage.out | grep pkg/dollcard | awk '{print $3}' | sed 's/%//')
+        pkg_coverage=$(go tool cover -func=coverage.out | awk '/^total:/ { sub(/%$/, "", $3); print $3 }')
         echo "pkg/dollcard coverage: ${pkg_coverage}%"
         if (( $(echo "$pkg_coverage < 90" | bc -l) )); then
           echo "Error: pkg/dollcard coverage is below 90%"

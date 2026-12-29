@@ -16,21 +16,36 @@ import (
 // Doll Card) or a .dollcard archive. It returns the list of problems (empty
 // list = valid).
 func ValidatePath(path string) []problem {
-	if _, err := os.Stat(path); err != nil {
-		return []problem{Problem("", "path does not exist: "+path)}
+	files, err := indexPath(path)
+	if err != nil {
+		return []problem{Problem("", err.Error())}
 	}
-	if info, _ := os.Lstat(path); info != nil && info.IsDir() {
+	return Validate(files)
+}
+
+func indexPath(path string) (map[string][]byte, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, fmt.Errorf("path does not exist: %s", path)
+		}
+		return nil, err
+	}
+	if info.IsDir() {
 		files, err := IndexDir(path)
 		if err != nil {
-			return []problem{Problem("", "index: "+err.Error())}
+			return nil, fmt.Errorf("index: %w", err)
 		}
-		return Validate(files)
+		return files, nil
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("dollcard: expected regular file or directory")
 	}
 	files, err := IndexArchive(path)
 	if err != nil {
-		return []problem{Problem("", "archive: "+err.Error())}
+		return nil, fmt.Errorf("archive: %w", err)
 	}
-	return Validate(files)
+	return files, nil
 }
 
 // DescribeProblems formats the problem list into human-readable lines for

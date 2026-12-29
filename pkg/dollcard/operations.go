@@ -76,10 +76,10 @@ func Extract(zipPath, dir string) []problem {
 
 	for _, name := range names {
 		target := filepath.Join(staging, name)
-		if err := os.MkdirAll(filepath.Dir(target), 0777); err != nil {
+		if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
 			return []problem{Problem(name, "extract: mkdir: "+err.Error())}
 		}
-		if err := os.WriteFile(target, files[name], 0644); err != nil {
+		if err := os.WriteFile(target, files[name], 0600); err != nil {
 			return []problem{Problem(name, "extract: write: "+err.Error())}
 		}
 	}
@@ -96,8 +96,8 @@ func Extract(zipPath, dir string) []problem {
 
 	// Move staging into the final location. If dir already exists, require it
 	// to be an empty directory so we never clobber existing content.
-	if _, statErr := os.Stat(dir); statErr == nil {
-		if !isEmptyDir(dir) {
+	if info, statErr := os.Lstat(dir); statErr == nil {
+		if !info.IsDir() || !isEmptyDir(dir) {
 			return []problem{Problem("", "extract: destination exists and is not empty: "+dir)}
 		}
 		if err := os.Remove(dir); err != nil {

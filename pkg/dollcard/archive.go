@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sort"
 )
 
@@ -35,9 +36,18 @@ func IndexArchive(zipPath string) (map[string][]byte, error) {
 
 // indexZipReader extracts and validates every file entry from a ZIP reader.
 func indexZipReader(zr *zip.Reader) (map[string][]byte, error) {
+	if len(zr.File) > maxCardFiles {
+		return nil, fmt.Errorf("dollcard: too many ZIP entries")
+	}
 	files := make(map[string][]byte, len(zr.File))
+	budget := newReadBudget()
+	canonical := true
 	for _, f := range zr.File {
 		if f.FileInfo().IsDir() {
+			if _, err := safeRelPath(f.Name); err != nil {
+				return nil, err
+			}
+			canonical = false
 			continue
 		}
 		// Normalize and enforce safety on every entry name.
@@ -45,16 +55,26 @@ func indexZipReader(zr *zip.Reader) (map[string][]byte, error) {
 		if serr != nil {
 			return nil, fmt.Errorf("dollcard: unsafe archive path %q: %v", f.Name, serr)
 		}
+		canonical = canonical && name == f.Name
+		if _, exists := files[name]; exists || !f.Mode().IsRegular() {
+			return nil, fmt.Errorf("dollcard: duplicate or non-regular entry %q", name)
+		}
+		if f.UncompressedSize64 > uint64(budget.limit(name)) {
+			return nil, fmt.Errorf("dollcard: entry %q exceeds byte limit", name)
+		}
 		rc, oerr := f.Open()
 		if oerr != nil {
 			return nil, fmt.Errorf("dollcard: read %q: %w", name, oerr)
 		}
-		data, rerr := io.ReadAll(rc)
+		data, rerr := budget.read(name, rc)
 		rc.Close()
 		if rerr != nil {
 			return nil, fmt.Errorf("dollcard: read %q: %w", name, rerr)
 		}
 		files[name] = data
+	}
+	if isV2(files["card.json"]) && !canonical {
+		return nil, fmt.Errorf("dollcard: v2 ZIP entries must be canonical file paths")
 	}
 	return files, nil
 }
@@ -89,7 +109,20 @@ func WriteArchive(files map[string][]byte, dstPath string) error {
 		return fmt.Errorf("dollcard: finalize archive: %w", err)
 	}
 
-	if err := os.WriteFile(dstPath, buf.Bytes(), 0644); err != nil {
+	file, err := os.CreateTemp(filepath.Dir(dstPath), ".dollcard-*")
+	if err != nil {
+		return fmt.Errorf("dollcard: write %q: %w", dstPath, err)
+	}
+	defer os.Remove(file.Name())
+	_, err = io.Copy(file, &buf)
+	closeErr := file.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if err := os.Rename(file.Name(), dstPath); err != nil {
 		return fmt.Errorf("dollcard: write %q: %w", dstPath, err)
 	}
 	return nil
